@@ -1028,7 +1028,7 @@ class RevLoader {
         if (is_array($value) || is_object($value)) {
             $value = json_encode($value);
             $value = addslashes($value);
-        } else {
+        } else if (!is_null($value)) {
             $value = addslashes($value);
         }
 
@@ -1139,7 +1139,7 @@ class RevLoader {
 
         foreach ($quant as $unit => $mag) {
 
-            if (doubleval($bytes) >= $mag) {
+            if (floatval($bytes) >= $mag) {
                 return RevLoader::number_format_i18n($bytes / $mag, $decimals) . ' ' . $unit;
             }
 
@@ -1830,6 +1830,11 @@ class RevLoader {
 
     public static function loadAllAddons() {
 
+        // Desactive le 2026-12-01 : aucun AddOn actif (le seul dossier present,
+        // revslider-liquideffect-addon, n'est utilise par aucun slider). Evite
+        // une lecture + json_decode de revslider-addons a chaque rendu front.
+        return;
+
         $allowed_addons_default = [];
         $addons = self::get_option('revslider-addons', $allowed_addons_default);
 
@@ -2204,6 +2209,11 @@ class RevLoader {
     
     public static function update_addon_json() {
 
+        // Desactive le 2026-12-01 : plus d'AddOns ThemePunch sur Phenyx,
+        // inutile d'interroger revapi.smartdatasoft.net. Voir
+        // RevSliderAddons::get_addon_list().
+        return;
+
         if (RevLoader::_isCurl()) {
 
             $url = 'http://revapi.smartdatasoft.net/v6/call/json.php?type=addons';
@@ -2219,13 +2229,14 @@ class RevLoader {
                 $results = (array) json_decode($addons);
                 
                 $new_counter = count($results);
-                RevLoader::update_option('rs-addons-counter', $new_counter);
+                RevLoader::update_option('rs-addons-counter', $new_counter);				
+				
+            	RevLoader::update_option('revslider-addons', $addons);
+           
+
             }
 
             
-            RevLoader::update_option('revslider-addons', $addons);
-           
-
         }
 
     }

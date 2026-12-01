@@ -495,12 +495,22 @@ class Hook extends PhenyxObjectModel {
         );
     }
 
+    /**
+     * 2026-12-01 : cache le temps de la requete. Etait garde en SESSION (116 Ko
+     * relus/reecrits a chaque appel, pour chaque employe) et devenait perime
+     * apres installation / deplacement d'un plugin. Reconstruire = 1 requete SQL.
+     */
+    protected static $hookPluginListCache = null;
+
+    public static function resetHookPluginListCache() {
+
+        static::$hookPluginListCache = null;
+    }
+
     public function getHookPluginList($use_cache = true) {
 
-        $list = $this->_session->get('hook_plugin_list');
-
-        if (!empty($list) && is_array($list)) {
-            return $list;
+        if ($use_cache && is_array(static::$hookPluginListCache)) {
+            return static::$hookPluginListCache;
         }
 
         $results = Db::getInstance(_EPH_USE_SQL_SLAVE_)->executeS('
@@ -532,7 +542,7 @@ class Hook extends PhenyxObjectModel {
             ];
         }
 
-        $this->_session->set('hook_plugin_list', $list);
+        static::$hookPluginListCache = $list;
 
         return $list;
     }

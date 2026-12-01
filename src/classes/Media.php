@@ -926,6 +926,47 @@ class Media {
 
     }
 
+    /**
+     * [2026-12-01] Retire l'indentation parasite ajoutee par DOMDocument::saveHTML().
+     *
+     * Avec les libxml2 recentes (PHP 8.4+), saveHTML() reformate la sortie : une
+     * balise par ligne + indentation. Le HTML du back office passant par plusieurs
+     * DOMDocument successifs (deferTagOutput, deferIdOutput...), l'indentation
+     * s'additionnait a chaque passe : une fiche produit faisait 3,8 Mo dont 98 %
+     * d'espaces (70 Ko utiles), relus/re-analyses par PHP puis par le navigateur.
+     *
+     * On ne garde qu'un saut de ligne a la place de « saut de ligne + espaces »,
+     * HORS <textarea>, <pre> et <script>, dont le contenu est laisse intact.
+     */
+    public static function compactWhitespace($html) {
+
+        if (!is_string($html) || $html === '') {
+            return $html;
+        }
+
+        $parts = preg_split('#(<(textarea|pre|script)\b.*?</\2\s*>)#is', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+
+        if ($parts === false) {
+            return $html;
+        }
+
+        $out = '';
+        $count = count($parts);
+
+        for ($i = 0; $i < $count; $i++) {
+            // Avec DELIM_CAPTURE : [texte, bloc capture, nom de balise, texte, ...]
+            if ($i % 3 === 1) {
+                $out .= $parts[$i];
+                $i++; // saute le nom de balise capture
+                continue;
+            }
+            $compact = preg_replace('/[ \t]*\r?\n[\s]*/', "\n", $parts[$i]);
+            $out .= ($compact === null) ? $parts[$i] : $compact;
+        }
+
+        return $out;
+    }
+
     public function deferTagOutput($tag, $output) {
 
         /*
@@ -939,7 +980,9 @@ class Media {
             return '';
         }
 
+        $output = static::compactWhitespace($output);
         $dom = new DOMDocument();
+        $dom->formatOutput = false;
         libxml_use_internal_errors(true);
         @$dom->loadHTML(($output));
         libxml_use_internal_errors(false);
@@ -948,7 +991,7 @@ class Media {
         if ($tag && 0 < $tag->length) {
             $tag = $tag->item(0);
 
-            return $dom->savehtml($tag);
+            return static::compactWhitespace($dom->savehtml($tag));
         }
 
         // Fix #7: original returned null implicitly when the tag was not found,
@@ -963,7 +1006,9 @@ class Media {
             return '';
         }
 
+        $output = static::compactWhitespace($output);
         $dom = new DOMDocument();
+        $dom->formatOutput = false;
         libxml_use_internal_errors(true);
         @$dom->loadHTML(($output));
         libxml_use_internal_errors(false);
@@ -984,13 +1029,15 @@ class Media {
 
         }
 
-        return $html;
+        return static::compactWhitespace($html);
     }
 
     public function deferInlineScripts($output) {
 
         /* Try to enqueue in js_files inline scripts with src but without conditionnal comments */
+        $output = static::compactWhitespace($output);
         $dom = new DOMDocument();
+        $dom->formatOutput = false;
         libxml_use_internal_errors(true);
         @$dom->loadHTML(($output));
         libxml_use_internal_errors(false);

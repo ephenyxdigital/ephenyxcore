@@ -48,6 +48,21 @@ class RevSliderAddons extends RevSliderFunction {
 	 **/
 	public function get_addon_list() {
 
+		/*
+		 * AddOns ThemePunch desactives le 2026-12-01.
+		 *
+		 * Aucun AddOn n'est installe ni installable sur Phenyx, et leur interface
+		 * a ete retiree du gabarit le 2026-07-27. Ce code lancait pourtant, a
+		 * chaque ouverture de l'onglet Sliders, un appel HTTP vers
+		 * revapi.smartdatasoft.net (timeout 400 s) via update_addon_json(), puis
+		 * relisait et decodait l'option revslider-addons.
+		 *
+		 * On renvoie une liste vide : check_addon_version() n'a plus rien a
+		 * verifier, et le controleur transmet '{}' au JS (voir le garde sur
+		 * 'rs_addons' dans AdminRevsliderSlidersController).
+		 */
+		return [];
+
 		$cacheKey = 'RevSliderAddons::get_addon_list';
 		if (CacheApi::isStored($cacheKey)) {
 			return CacheApi::retrieve($cacheKey);

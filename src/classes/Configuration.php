@@ -12,6 +12,16 @@ use Language;
  */
 class Configuration extends PhenyxObjectModel {
 
+    /**
+     * 2026-12-01 : cache de getKey()/hasKey() en memoire, le temps de la requete.
+     * Il remplace les cles de session « cnfig_* » et « hasKey_* » : elles ne
+     * servaient jamais (getKey stockait une valeur vide, hasKey ne relisait que
+     * des tableaux) mais ajoutaient une cle ET une ecriture de session a chaque
+     * appel, pour chaque employe.
+     */
+    protected static $ephKeyCache = [];
+
+
     // Default configuration consts
     // @since 1.0.1
     protected static $instance;
@@ -428,14 +438,10 @@ class Configuration extends PhenyxObjectModel {
 
         if ($use_cache) {
 
-            if (!is_object($this->context->_session)) {
-                $this->context->_session = PhenyxSession::getInstance();
-            }
+            $cacheId = 'v|' . $key . '|' . (int) $idLang;
 
-            $result = $this->context->_session->get('cnfig_' . $key . '-' . $idLang);
-
-            if (!empty($result)) {
-                return $result;
+            if (array_key_exists($cacheId, static::$ephKeyCache)) {
+                return static::$ephKeyCache[$cacheId];
             }
 
         }
@@ -464,7 +470,7 @@ class Configuration extends PhenyxObjectModel {
 
         $sql->where('c.`name` = \'' . $key . '\'');
         $value = Db::getInstance(_EPH_USE_SQL_SLAVE_)->getValue($sql);
-        $this->context->_session->set('cnfig_' . $key . '-' . $idLang, $result);
+        static::$ephKeyCache['v|' . $key . '|' . $idLang] = $value;
         return $value;
     }
 
@@ -666,14 +672,10 @@ class Configuration extends PhenyxObjectModel {
 
         if ($use_cache && class_exists('Context')) {
 
-            if (!is_object($this->context->_session)) {
-                $this->context->_session = PhenyxSession::getInstance();
-            }
+            $cacheId = 'h|' . $key . '|' . (is_null($idLang) ? 'null' : (int) $idLang);
 
-            $result = $this->context->_session->get('hasKey_' . $key . '-' . $idLang);
-
-            if (!empty($result) && is_array($result)) {
-                return $result;
+            if (array_key_exists($cacheId, static::$ephKeyCache)) {
+                return static::$ephKeyCache[$cacheId];
             }
 
         }
@@ -690,10 +692,7 @@ class Configuration extends PhenyxObjectModel {
 
         $result = (bool) Db::getInstance(_EPH_USE_SQL_SLAVE_)->getValue($sql);
 
-        if (class_exists('Context')) {
-            $this->context->_session->set('hasKey_' . $key . '-' . $idLang, $result);
-
-        }
+        static::$ephKeyCache['h|' . $key . '|' . (is_null($idLang) ? 'null' : (int) $idLang)] = $result;
 
         return $result;
     }
@@ -788,7 +787,8 @@ class Configuration extends PhenyxObjectModel {
 
                 }
 
-                $this->context->_session->set('cnfig_' . $key . '-' . $lang, $value);
+                static::$ephKeyCache['v|' . $key . '|' . (int) $lang] = $value;
+                unset(static::$ephKeyCache['h|' . $key . '|' . (int) $lang], static::$ephKeyCache['h|' . $key . '|null']);
 
             } else {
 
@@ -807,7 +807,8 @@ class Configuration extends PhenyxObjectModel {
 
                 }
 
-                $this->context->_session->set('cnfig_' . $key . '-' . $lang, $value);
+                static::$ephKeyCache['v|' . $key . '|' . (int) $lang] = $value;
+                unset(static::$ephKeyCache['h|' . $key . '|' . (int) $lang], static::$ephKeyCache['h|' . $key . '|null']);
 
             }
 

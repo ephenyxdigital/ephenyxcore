@@ -5020,7 +5020,7 @@ abstract class PhenyxController {
             $query_row = [
                 'time'     => $data['time'],
                 'query'    => $data['query'],
-                'location' => str_replace('\\', '/', substr($data['stack'][0]['file'], strlen(_EPH_ROOT_DIR_))) . ':' . $data['stack'][0]['line'],
+                'location' => str_replace('\\', '/', substr((string) ($data['stack'][0]['file'] ?? ''), strlen(_EPH_ROOT_DIR_))) . ':' . ($data['stack'][0]['line'] ?? ''),
                 'filesort' => false,
                 'rows'     => 1,
                 'group_by' => false,
@@ -5047,7 +5047,7 @@ abstract class PhenyxController {
             array_shift($data['stack']);
 
             foreach ($data['stack'] as $call) {
-                $query_row['stack'][] = str_replace('\\', '/', substr($call['file'], strlen(_EPH_ROOT_DIR_))) . ':' . $call['line'];
+                $query_row['stack'][] = str_replace('\\', '/', substr((string) ($call['file'] ?? ''), strlen(_EPH_ROOT_DIR_))) . ':' . ($call['line'] ?? '');
             }
 
             $this->array_queries[] = $query_row;
@@ -5418,7 +5418,7 @@ abstract class PhenyxController {
                     <td>';
 
             foreach ($info as $trace) {
-                $this->content_ajax .= str_replace([_EPH_ROOT_DIR_, '\\'], ['', '/'], $trace['file']) . ' [' . $trace['line'] . ']<br />';
+                $this->content_ajax .= str_replace([_EPH_ROOT_DIR_, '\\'], ['', '/'], (string) ($trace['file'] ?? '')) . ' [' . ($trace['line'] ?? '') . ']<br />'; // 2026-12-01 : file/line peuvent etre null (Deprecated bloquant en debug)
             }
 
             $this->content_ajax .= '  </td>
