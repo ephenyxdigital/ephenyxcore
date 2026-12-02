@@ -2214,9 +2214,6 @@ class RevLoader {
         // RevSliderAddons::get_addon_list().
         return;
 
-            
-        }
-
     }
 
 
