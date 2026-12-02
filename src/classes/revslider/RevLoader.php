@@ -2214,28 +2214,6 @@ class RevLoader {
         // RevSliderAddons::get_addon_list().
         return;
 
-        if (RevLoader::_isCurl()) {
-
-            $url = 'http://revapi.smartdatasoft.net/v6/call/json.php?type=addons';
-            $response = RevLoader::wp_remote_post($url, [
-                'user-agent' => 'php/;' . RevLoader::get_bloginfo('url'),
-                'body'       => '',
-                'timeout'    => 400,
-            ]);
-
-            if ($response['info']['http_code'] == '200') {
-                $res = $response['body'];
-                $addons = mb_convert_encoding($res, 'UTF-8');
-                $results = (array) json_decode($addons);
-                
-                $new_counter = count($results);
-                RevLoader::update_option('rs-addons-counter', $new_counter);				
-				
-            	RevLoader::update_option('revslider-addons', $addons);
-           
-
-            }
-
             
         }
 

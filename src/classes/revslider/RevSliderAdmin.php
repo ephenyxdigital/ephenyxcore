@@ -1549,39 +1549,7 @@ class RevSliderAdmin extends RevSliderFunctionsAdmin {
 
 				$this->ajax_response_data(['layers' => $layers]);
 				break;
-			case 'activate_addon':
-				$handle = $this->get_val($data, 'addon');
-				$update = $this->get_val($data, 'update', false);
-				$addon = new RevSliderAddons();
-
-				$return = $addon->install_addon($handle, $update);
-
-				if ($return === true) {
-					// return needed files of the plugin somehow
-					$data = [];
-					$data = RevLoader::apply_filters('revslider_activate_addon', $data, $handle);
-
-					$this->ajax_response_data([$handle => $data]);
-				} else {
-					$error = ($return === false) ? $this->l('AddOn could not be activated') : $return;
-
-					$this->ajax_response_error($error);
-				}
-
-				break;
-			case 'deactivate_addon':
-				$handle = $this->get_val($data, 'addon');
-				$addon = new RevSliderAddons();
-				$return = $addon->deactivate_addon($handle);
-
-				if ($return) {
-					// return needed files of the plugin somehow
-					$this->ajax_response_success($this->l('AddOn deactivated'));
-				} else {
-					$this->ajax_response_error($this->l('AddOn could not be deactivated'));
-				}
-
-				break;
+			
 			case 'create_draft_page':
 				$this->ajax_response_data(['create_draft_page' => 'No need to draft page']);
 

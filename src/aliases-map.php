@@ -224,7 +224,6 @@ return [
     'ReferrerCompany' => 'EphenyxDigital\\EphenyxCore\\ReferrerCompany',
     'ResizeImage' => 'EphenyxDigital\\EphenyxCore\\ResizeImage',
     'RevLoader' => 'EphenyxDigital\\EphenyxCore\\RevLoader',
-    'RevSliderAddons' => 'EphenyxDigital\\EphenyxCore\\RevSliderAddons',
     'RevSliderAdmin' => 'EphenyxDigital\\EphenyxCore\\RevSliderAdmin',
     'RevSliderCssParser' => 'EphenyxDigital\\EphenyxCore\\RevSliderCssParser',
     'RevSliderEventsManager' => 'EphenyxDigital\\EphenyxCore\\RevSliderEventsManager',
