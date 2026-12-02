@@ -18,6 +18,289 @@ $revslider_addon_notice_merged = 0;
 
 class RevLoader {
 
+    /* =====================================================================
+     * SECURITE — portage des correctifs de Slider Revolution 6.2.22.6
+     * (module officiel du 22/10/2026). 2026-12-02.
+     * ===================================================================== */
+
+    /**
+     * Types de fichiers qu'un ZIP d'export de slider peut contenir.
+     * Pas de svg : il peut transporter du script.
+     */
+    public static $import_allowed_ext = [
+        'txt', 'cfg', 'json', 'css', 'xml',
+        'jpg', 'jpeg', 'png', 'gif', 'webp', 'ico', 'bmp',
+        'woff', 'woff2', 'ttf', 'eot', 'otf',
+        'mp4', 'webm', 'ogv', 'mp3', 'ogg',
+    ];
+
+    /**
+     * Extensions refusees n'importe ou dans un nom de fichier importe
+     * (bloque « x.php.png »).
+     */
+    public static $blocked_ext = [
+        'php', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phtml', 'pht', 'phps', 'phar', 'pgif', 'inc',
+        'cgi', 'pl', 'py', 'sh', 'asp', 'aspx', 'jsp', 'shtml', 'htaccess', 'htpasswd', 'ini', 'svg', 'svgz', 'html', 'htm', 'js',
+    ];
+
+    /**
+     * Dossier temporaire d'import UNIQUE et imprevisible, sous uploads/rstemp/.
+     */
+    public static function import_temp_dir() {
+
+        $upload_dir = self::wp_upload_dir();
+
+        return $upload_dir['basedir'] . '/rstemp/' . bin2hex(random_bytes(8)) . '/';
+    }
+
+    /**
+     * SEUL endroit ou le module extrait une archive ZIP.
+     *  - $allowed_ext non vide : seules les entrees dont l'extension finale est autorisee
+     *    sont extraites, et aucune partie du nom ne peut etre une extension executable ;
+     *  - toujours refuses : noms vides, octet NUL, chemins absolus / lecteur, segments
+     *    « . » et « .. », fichiers caches, tout ce qui sortirait de $target_dir, et les
+     *    archives au-dela des limites de taille / nombre d'entrees.
+     *
+     * @return array ['success' => bool, 'error' => string, 'extracted' => [], 'skipped' => []]
+     */
+    public static function safe_extract($zip_path, $target_dir, $allowed_ext = [], $required_prefix = '', $options = []) {
+
+        $options = array_merge([
+            'max_size'       => 268435456, // 256 Mo decompresses
+            'max_files'      => 10000,
+            'allow_dotfiles' => false,
+        ], $options);
+        $result = ['success' => false, 'error' => '', 'extracted' => [], 'skipped' => []];
+
+        if (!class_exists('ZipArchive')) {
+            $result['error'] = 'ZipArchive is not available';
+            return $result;
+        }
+
+        $zip = new ZipArchive();
+
+        if ($zip->open($zip_path) !== true) {
+            $result['error'] = 'Unable to open the archive';
+            return $result;
+        }
+
+        if ($zip->numFiles > $options['max_files']) {
+            $zip->close();
+            $result['error'] = 'The archive contains too many files';
+            return $result;
+        }
+
+        if (!is_dir($target_dir) && !@mkdir($target_dir, 0755, true)) {
+            $zip->close();
+            $result['error'] = 'Unable to create the extraction directory';
+            return $result;
+        }
+
+        $base = rtrim(str_replace('\\', '/', realpath($target_dir)), '/') . '/';
+        $allowed_ext = array_map('strtolower', $allowed_ext);
+        $required_prefix = ltrim(str_replace('\\', '/', $required_prefix), '/');
+        $total = 0;
+
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+
+            if ($name === false || $name === '') {
+                continue;
+            }
+
+            $norm = str_replace('\\', '/', $name);
+
+            if (substr($norm, -1) === '/') {
+                continue; // dossier : cree a l'extraction
+            }
+
+            if (!self::is_safe_archive_entry($norm, $allowed_ext, $required_prefix, $options['allow_dotfiles'])) {
+                $result['skipped'][] = $name;
+                continue;
+            }
+
+            // le parent existant le plus profond doit rester dans la cible (pas d'evasion par lien symbolique)
+            $dir = dirname($base . $norm);
+
+            while (!file_exists($dir) && $dir !== dirname($dir)) {
+                $dir = dirname($dir);
+            }
+
+            $real = realpath($dir);
+
+            if ($real === false || strpos(rtrim(str_replace('\\', '/', $real), '/') . '/', $base) !== 0) {
+                $result['skipped'][] = $name;
+                continue;
+            }
+
+            $stat = $zip->statIndex($i);
+            $total += ($stat !== false) ? (int) $stat['size'] : 0;
+
+            if ($total > $options['max_size']) {
+                $zip->close();
+                $result['error'] = 'The archive is too large once uncompressed';
+                $result['extracted'] = [];
+                return $result;
+            }
+
+            $result['extracted'][] = $name;
+        }
+
+        if (empty($result['extracted'])) {
+            $zip->close();
+            $result['error'] = 'The archive does not contain any valid file';
+            return $result;
+        }
+
+        if (!$zip->extractTo($target_dir, $result['extracted'])) {
+            $zip->close();
+            $result['error'] = 'Unable to extract the archive';
+            return $result;
+        }
+
+        $zip->close();
+        $result['success'] = true;
+
+        return $result;
+    }
+
+    /**
+     * Controle d'un nom d'entree d'archive (separateurs « / »).
+     */
+    public static function is_safe_archive_entry($norm, $allowed_ext = [], $required_prefix = '', $allow_dotfiles = false) {
+
+        if ($norm === '' || strpos($norm, "\0") !== false) {
+            return false;
+        }
+
+        if ($norm[0] === '/' || preg_match('~^[a-zA-Z]:~', $norm)) {
+            return false;
+        }
+
+        if ($required_prefix !== '' && (strpos($norm, $required_prefix) !== 0 || $norm === $required_prefix)) {
+            return false;
+        }
+
+        $segments = explode('/', $norm);
+
+        foreach ($segments as $segment) {
+
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return false;
+            }
+
+            if (!$allow_dotfiles && $segment[0] === '.') {
+                return false;
+            }
+
+        }
+
+        if (empty($allowed_ext)) {
+            return true;
+        }
+
+        $parts = explode('.', strtolower(end($segments)));
+
+        if (count($parts) < 2) {
+            return false;
+        }
+
+        if (!in_array(end($parts), $allowed_ext, true)) {
+            return false;
+        }
+
+        array_shift($parts);
+
+        foreach ($parts as $part) {
+
+            if (in_array($part, self::$blocked_ext, true)) {
+                return false;
+            }
+
+        }
+
+        return true;
+    }
+
+    /**
+     * Un fichier reference par un slider importe doit etre un media EXTRAIT dans le
+     * dossier temporaire d'import (bloque « images/../../app/.env »).
+     */
+    public static function is_safe_import_source($path) {
+
+        $upload_dir = self::wp_upload_dir();
+        $base = realpath($upload_dir['basedir'] . '/rstemp');
+        $real = realpath((string) $path);
+
+        if ($base === false || $real === false || !is_file($real)) {
+            return false;
+        }
+
+        $base = rtrim(str_replace('\\', '/', $base), '/') . '/';
+
+        if (strpos(str_replace('\\', '/', $real), $base) !== 0) {
+            return false;
+        }
+
+        return self::is_safe_archive_entry(basename($real), self::$import_allowed_ext);
+    }
+
+    /**
+     * Nom de dossier tire d'un alias de slider, sans remontee de chemin.
+     */
+    public static function safe_folder_name($folder_name) {
+
+        $folder_name = preg_replace('~[^A-Za-z0-9_-]~', '', trim((string) $folder_name, '/'));
+
+        return ($folder_name === '' ? 'slider' : $folder_name) . '/';
+    }
+
+    /**
+     * Nom de fichier de destination sur : base seule, extension media autorisee.
+     */
+    public static function safe_media_filename($filename) {
+
+        $filename = basename(str_replace('\\', '/', (string) $filename));
+
+        return self::is_safe_archive_entry($filename, self::$import_allowed_ext) ? $filename : false;
+    }
+
+    /**
+     * Cree uploads/ et sa protection (.htaccess + index.php) s'ils manquent.
+     */
+    public static function protect_upload_dir() {
+
+        $upload_dir = self::wp_upload_dir();
+        $dir = $upload_dir['basedir'];
+
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+
+        if (is_dir($dir) && !is_file($dir . '/.htaccess')) {
+            @file_put_contents($dir . '/.htaccess', self::upload_htaccess());
+        }
+
+        if (is_dir($dir) && !is_file($dir . '/index.php')) {
+            @file_put_contents($dir . '/index.php', "<?php\nheader('HTTP/1.1 403 Forbidden');\nexit;\n");
+        }
+
+    }
+
+    public static function upload_htaccess() {
+
+        return "# SECURITE : ce dossier ne contient que des medias de sliders.\n"
+            . "# Ne jamais y executer ni servir de code serveur ou de configuration.\n"
+            . "<IfModule mod_php.c>\n    php_flag engine off\n</IfModule>\n"
+            . "<IfModule mod_php7.c>\n    php_flag engine off\n</IfModule>\n"
+            . "<FilesMatch \"(?i)\\.(php[0-9]?|phtml|pht|phps|phar|pgif|inc|cgi|pl|py|sh|asp|aspx|jsp|shtml|ini|htaccess|htpasswd)(\\.|$)\">\n"
+            . "    <IfModule mod_authz_core.c>\n        Require all denied\n    </IfModule>\n"
+            . "    <IfModule !mod_authz_core.c>\n        Order allow,deny\n        Deny from all\n    </IfModule>\n"
+            . "</FilesMatch>\n"
+            . "Options -Indexes\n";
+    }
+
+
     public static $hook_args;
     public static $hook_values, $filter_values, $hook_register, $hook_deregister;
     public static $admin_scripts = [], $admin_scripts_foot = [], $front_scripts_foot = [], $front_scripts = [], $front_styles = [], $admin_styles = [], $local_scripts = [], $local_scripts_footer = [], $registered_script, $registered_style, $current_filter, $current_action, $blank_scripts = [], $blank_styles = [];
@@ -1834,28 +2117,6 @@ class RevLoader {
         // revslider-liquideffect-addon, n'est utilise par aucun slider). Evite
         // une lecture + json_decode de revslider-addons a chaque rendu front.
         return;
-
-        $allowed_addons_default = [];
-        $addons = self::get_option('revslider-addons', $allowed_addons_default);
-
-        if (!is_array($addons) && !is_object($addons)) {
-            $addons = json_decode($addons, true);
-        }
-
-        foreach ($addons as $addon => $addon_value) {
-            $addon_folder_name = $addon . '/' . $addon . '.php';
-
-            if (RevLoader::get_option($addon) == true) {
-                $addon_file_path = RS_PLUGIN_PATH . 'addons/' . $addon . '/' . $addon . '.php';
-
-                if (file_exists($addon_file_path)) {
-                    require_once $addon_file_path;
-                }
-
-            }
-
-        }
-
     }
 
     public static function plugin_dir_path($filepath) {

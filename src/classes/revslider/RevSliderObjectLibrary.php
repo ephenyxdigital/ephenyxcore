@@ -495,6 +495,11 @@ class RevSliderObjectLibrary extends RevSliderFunction {
 	 */
 	public function _import_object($file_path) {
 
+		// SECURITE (6.2.22.6) : seul un media extrait de l'archive d'import peut etre copie.
+		if (!RevLoader::is_safe_import_source($file_path)) {
+			return false;
+		}
+
 		$obj_handle = basename($file_path);
 		$file = $this->upload_dir['basedir'] . $this->object_orig_path . $obj_handle;
 		$url_file = $this->upload_dir['baseurl'] . $this->object_orig_path . $obj_handle;

@@ -698,15 +698,18 @@ class RevSliderFunction extends RevsliderData {
 					$exp = explode('img/', $image);
 					$cms_img = 'img/' . end($exp);
 					$c_cms_path = $d_path . 'img/' . end($exp);
-					$save_dir = _EPH_ROOT_DIR_ . 'img/' . end($exp);
+					// SECURITE (6.2.22.6) : source extraite de l'archive, destination sans chemin.
+					$safe_name = RevLoader::safe_media_filename(end($exp));
+					$save_dir = _EPH_ROOT_DIR_ . 'img/cms/' . $safe_name;
 
-					if (is_file($c_cms_path)) {
+					if ($safe_name !== false && RevLoader::is_safe_import_source($c_cms_path)) {
 						@copy($c_cms_path, $save_dir);
 					}
 
 				}
 
-				if (strpos($image) !== false) {
+				// 2026-12-02 : strpos() sans aiguille => erreur fatale en PHP 8 (ArgumentCountError).
+				if (strpos($image, 'revslider') !== false) {
 
 					$explode_image = explode('revslider', $image);
 					$image = $explode_image[1];
@@ -833,6 +836,13 @@ class RevSliderFunction extends RevsliderData {
 		$ul_dir	 = RevLoader::wp_upload_dir();
 		$art_dir = 'revslider/';
 		$return	 = false;
+
+		// SECURITE (6.2.22.6) : seul un media extrait de l'archive d'import peut etre copie,
+		// et le dossier de destination ne peut pas remonter l'arborescence.
+		if (!RevLoader::is_safe_import_source($file_url)) {
+			return false;
+		}
+		$folder_name = RevLoader::safe_folder_name($folder_name);
 
 
 

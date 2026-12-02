@@ -221,7 +221,60 @@ class RevSliderAdmin extends RevSliderFunctionsAdmin {
 			return false;
 		}
 
+		// 3. SECURITE (6.2.22.6) : les actions qui ecrivent des fichiers, installent du
+		//    contenu ou modifient des reglages globaux exigent le droit de MODIFIER
+		//    l'onglet « Sliders Revsliders » (le SuperAdmin l'a toujours).
+		if ($this->is_privileged_action($action) && !$this->can_configure_slider()) {
+			$this->ajax_response_error($this->l('Function only available for administrators'));
+			return false;
+		}
+
 		return true;
+	}
+
+	/**
+	 * SECURITE (6.2.22.6) : actions sensibles (liste officielle, limitee a celles qui existent ici).
+	 */
+	private function is_privileged_action($action) {
+
+		$privileged = [
+			'import_slider',
+			'import_template_slider',
+			'install_template_slider',
+			'install_template_slide',
+			'silent_slider_update',
+			'update_global_settings',
+			'delete_slider',
+			'fix_database_issues',
+			'trigger_font_deletion',
+			'get_v5_slider_list',
+			'reimport_v5_slider',
+			'add_custom_hook',
+			'check_system',
+		];
+
+		return in_array((string) $action, $privileged, true) || strpos((string) $action, 'wp_ajax_') === 0;
+	}
+
+	/**
+	 * SECURITE (6.2.22.6) : droit « modifier » sur l'onglet AdminRevsliderSliders.
+	 */
+	private function can_configure_slider() {
+
+		$employee = $this->context->employee;
+
+		if (!$employee || empty($employee->id)) {
+			return false;
+		}
+
+		if ((int) $employee->id_profile === (int) _EPH_ADMIN_PROFILE_) {
+			return true;
+		}
+
+		$idTab = (int) BackTab::getIdFromClassName('AdminRevsliderSliders');
+		$access = Profile::getProfileAccess((int) $employee->id_profile, $idTab);
+
+		return !empty($access['edit']);
 	}
 
 	/**
