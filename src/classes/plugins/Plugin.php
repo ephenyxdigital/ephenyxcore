@@ -579,6 +579,8 @@ abstract class Plugin {
         }
 
         $replace = [
+            'DB_PASSWD'        => _DB_PASSWD_,
+            'DB_NAME'        => _DB_NAME_,
 			'DB_USER'        => _DB_USER_,
             'PREFIX_'        => _DB_PREFIX_,
             'ENGINE_DEFAULT' => _MYSQL_ENGINE_,
