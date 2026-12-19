@@ -41,6 +41,13 @@ class Country extends PhenyxObjectModel {
 	/** @var bool Status for delivery */
 	public $active = true;
 	// @codingStandardsIgnoreEnd
+	/** @var bool Les numeros de pieces clients portent un prefixe (DE, FA...) dans ce pays. Meta. */
+	public $require_prefix = true;
+	/** @var bool La numerotation des pieces repart a 1 a chaque annee. Meta. */
+	public $reset_yearly = true;
+
+	/** @var bool Table <prefix>country_meta verifiee pendant cette requete. */
+	protected static $metaTableChecked = false;
 
 	public $currency_name;
 
@@ -50,6 +57,7 @@ class Country extends PhenyxObjectModel {
 	public static $definition = [
 		'table'        => 'country',
 		'primary'      => 'id_country',
+		'have_meta'    => true,
 		'multilang'    => true,
 		'fields'       => [
 			'id_zone'                    => ['type' => self::TYPE_INT, 'validate' => 'isUnsignedId', 'required' => true],
@@ -66,6 +74,9 @@ class Country extends PhenyxObjectModel {
 			/* Lang fields */
 			'generated'                  => ['type' => self::TYPE_BOOL, 'lang' => true],
 			'name'                       => ['type' => self::TYPE_STRING, 'lang' => true, 'validate' => 'isGenericName', 'required' => true, 'size' => 64],
+			 /* Meta fields */
+            'require_prefix'             => ['type' => self::TYPE_BOOL, 'validate' => 'isBool', 'meta' => true],
+            'reset_yearly'               => ['type' => self::TYPE_BOOL, 'validate' => 'isBool', 'meta' => true],
 		],
 		'associations' => [
 			'zone'     => ['type' => self::HAS_ONE],
@@ -75,6 +86,7 @@ class Country extends PhenyxObjectModel {
 
 	public function __construct($id = null, $idLang = null) {
 
+		static::ensureMetaTable();
 		parent::__construct($id, $idLang);
 
 		if ($this->id) {
@@ -85,10 +97,82 @@ class Country extends PhenyxObjectModel {
 
 	public static function buildObject($id, $id_lang = null, $className = null) {
 
+		static::ensureMetaTable();
 		$objectData = parent::buildObject($id, $id_lang, $className);
 		$objectData['currency_name'] = Country::getStaticCurencyName($id);
 
 		return PhenyxTool::getInstance()->jsonDecode(PhenyxTool::getInstance()->jsonEncode($objectData));
+	}
+
+	/**
+	 * Cree <prefix>country_meta si elle manque (17/12/2026).
+	 *
+	 * `have_meta` fait lire chaque pays par un LEFT JOIN sur country_meta :
+	 * sans la table, tout chargement de pays tombe en erreur SQL. Les sites
+	 * existants ne l'ont pas ; on la cree, avec une ligne par pays (prefixe
+	 * obligatoire, remise a zero annuelle : la regle francaise, historique).
+	 *
+	 * ⚠️ PANNE DU 17/12/2026 (ephenyx.io, memoire epuisee dans Company.php) :
+	 * la premiere version posait un drapeau par Configuration::updateValue().
+	 * Or app/config.inc.php charge le pays par defaut (Country::buildObject)
+	 * AVANT Company::initialize(). updateValue() fait new Configuration(),
+	 * dont buildContext() appelle Company::initialize() faute de societe dans
+	 * le contexte, et la societe se reconstruisait sans fin.
+	 * Cette methode ne touche donc PLUS au contexte ni a aucun ObjectModel :
+	 * uniquement Db, une requete SHOW TABLES par processus.
+	 */
+	public static function ensureMetaTable() {
+
+		if (static::$metaTableChecked) {
+			return;
+		}
+
+		static::$metaTableChecked = true;
+		$db = Db::getInstance();
+		$exists = $db->executeS('SHOW TABLES LIKE \'' . _DB_PREFIX_ . 'country_meta\'');
+
+		if (!empty($exists)) {
+			return;
+		}
+
+		$ok = $db->execute(
+			'CREATE TABLE IF NOT EXISTS `' . _DB_PREFIX_ . 'country_meta` (
+				`id_country` int(10) unsigned NOT NULL,
+				`require_prefix` tinyint(1) unsigned NOT NULL DEFAULT 1,
+				`reset_yearly` tinyint(1) unsigned NOT NULL DEFAULT 1,
+				PRIMARY KEY (`id_country`)
+			) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci'
+		);
+
+		if ($ok) {
+			$db->execute(
+				'INSERT IGNORE INTO `' . _DB_PREFIX_ . 'country_meta` (`id_country`, `require_prefix`, `reset_yearly`)
+				SELECT `id_country`, 1, 1 FROM `' . _DB_PREFIX_ . 'country`'
+			);
+		}
+
+	}
+
+	/**
+	 * Regles de numerotation des pieces pour un pays (metas), avec les
+	 * valeurs historiques quand le pays n'a pas de ligne meta.
+	 *
+	 * @return array ['require_prefix' => bool, 'reset_yearly' => bool]
+	 */
+	public static function getNumberingRules($idCountry) {
+
+		static::ensureMetaTable();
+		$row = (int) $idCountry > 0 ? Db::getInstance(_EPH_USE_SQL_SLAVE_)->getRow(
+			(new DbQuery())
+				->select('`require_prefix`, `reset_yearly`')
+				->from('country_meta')
+				->where('`id_country` = ' . (int) $idCountry)
+		) : false;
+
+		return [
+			'require_prefix' => is_array($row) ? (bool) $row['require_prefix'] : true,
+			'reset_yearly'   => is_array($row) ? (bool) $row['reset_yearly'] : true,
+		];
 	}
 
 	/** @var array Devise par pays, mémoïsée : relue huit fois par page au profilage. */
